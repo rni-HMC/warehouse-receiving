@@ -1,0 +1,87 @@
+openapi: 3.1.0
+info:
+  title: Warehouse Receiving
+  description: >
+    Warehouse Receiving starter backend with MCP and webhooks -- REST endpoints plus an MCP Streamable HTTP
+    server at /mcp and an incoming webhook receiver at /v1/webhooks/{source}.
+  version: "1.0"
+
+paths:
+  /health:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                required: [status]
+
+  /v1/ping:
+    post:
+      operationId: ping
+      tags: [ping]
+      description: >
+        Dummy endpoint. Writes one row to a Postgres table and returns the running
+        count of pings -- proves openapi.yaml -> generated_models.py -> FastAPI
+        response_model -> SQLAlchemy -> Postgres all wire together end to end.
+      responses:
+        "200":
+          description: pong
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PingOut" }
+
+  /v1/webhooks/{source}:
+    post:
+      operationId: receiveWebhook
+      tags: [webhooks]
+      description: >
+        Receive an incoming webhook from `source`, persist the payload, and return
+        a 202 receipt. The body is accepted as arbitrary JSON.
+      parameters:
+        - name: source
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "202":
+          description: webhook accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookReceipt" }
+
+components:
+  schemas:
+    PingOut:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        message: { type: string }
+        count: { type: integer }
+        created_at: { type: string, format: date-time }
+      required: [id, message, count, created_at]
+
+    WebhookReceipt:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        source: { type: string }
+        received: { type: boolean }
+      required: [id, source, received]
+
+    ErrorDetail:
+      type: object
+      properties:
+        detail: { type: string }
+      required: [detail]

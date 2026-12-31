@@ -1,0 +1,9 @@
+{
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
+  "mcpServers": {
+    "warehouse-receiving": {
+      "url": "http://localhost:8000/mcp/",
+      "description": "Hello-world MCP server for warehouse-receiving with a ping tool"
+    }
+  }
+}

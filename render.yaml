@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: warehouse-receiving
+    runtime: image
+    image:
+      # TODO: replace <org> once this warehouse-receiving has a real GitHub org/repo. Image is
+      # built and pushed by .github/workflows/backend.yml on every push to main, tagged
+      # with the commit's short SHA. This file's own tag is a fallback/reference value —
+      # the Render deploy hook's imgURL override (triggered by CI) determines the live
+      # tag on each deploy.
+      url: ghcr.io/<org>/warehouse-receiving-backend:latest
+    envVars:
+      - key: DATABASE_URL
+        sync: false
