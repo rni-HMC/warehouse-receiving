@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -97,14 +97,18 @@ class Receipt(Base):
 
 
 class ReceiptPhoto(Base):
-    """Public Google Drive link to a receipt photo."""
+    """Photo for a receipt.
+
+    v1 stores either a public URL (e.g. future S3/ImgBB) or a base64 data URI
+    captured directly from the phone. The column is TEXT to accommodate data URIs.
+    """
 
     __tablename__ = "receipt_photo"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     receipt_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("receipt.id"), nullable=False)
     sort_order: Mapped[int] = mapped_column(default=0, nullable=False)
-    google_drive_url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    google_drive_url: Mapped[str] = mapped_column(Text, nullable=False)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     receipt: Mapped["Receipt"] = relationship(back_populates="photos")

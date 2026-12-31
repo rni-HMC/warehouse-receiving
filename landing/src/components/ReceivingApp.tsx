@@ -98,12 +98,12 @@ export default function ReceivingApp() {
     setStep("capture");
   }
 
-  function handleFiles(files: FileList | null) {
+  async function handleFiles(files: FileList | null) {
     if (!files) return;
-    const newPhotos = Array.from(files).map((file) => ({
-      url: `https://drive.google.com/uc?id=${file.name.replace(/\s+/g, "_")}`,
-    }));
-    setPhotos((prev) => [...prev, ...newPhotos].slice(0, 4));
+    const newUrls = await Promise.all(
+      Array.from(files).slice(0, 4 - photos.length).map((file) => fileToDataUrl(file))
+    );
+    setPhotos((prev) => [...prev, ...newUrls.map((url) => ({ url }))].slice(0, 4));
   }
 
   function updatePhotoUrl(index: number, url: string) {
@@ -289,20 +289,24 @@ function CaptureStep({
         {photos.length === 0 ? "Take photo" : "Add another photo"}
       </Button>
       <p className="text-center text-xs text-muted-foreground">
-        1–4 photos per receipt. Paste the Google Drive share link for each.
+        1–4 photos per receipt. Tap to take a photo or select from your phone.
       </p>
 
       {photos.map((p, i) => (
-        <div key={i} className="space-y-1">
+        <div key={i} className="space-y-2 rounded-md border p-2">
+          {p.url.startsWith("data:") && (
+            <img src={p.url} alt={`Photo ${i + 1}`} className="h-24 rounded object-cover" />
+          )}
           <label htmlFor={`photo-url-${i}`} className="text-sm font-medium">
-            Photo {i + 1} URL
+            Photo {i + 1}
           </label>
           <div className="flex gap-2">
             <Input
               id={`photo-url-${i}`}
               value={p.url}
               onChange={(e) => onUrlChange(i, e.target.value)}
-              placeholder="https://drive.google.com/..."
+              placeholder="https://... or paste a public image URL"
+              className="text-xs"
             />
             <Button variant="destructive" size="sm" onClick={() => onRemove(i)}>
               ×
@@ -502,4 +506,34 @@ function NumberField({
       <Input type="number" value={value} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
+}
+
+function fileToDataUrl(file: File, maxDimension = 1200, quality = 0.8): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let { width, height } = img;
+        if (width > height && width > maxDimension) {
+          height = Math.round((height * maxDimension) / width);
+          width = maxDimension;
+        } else if (height > maxDimension) {
+          width = Math.round((width * maxDimension) / height);
+          height = maxDimension;
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Canvas not supported"));
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = reject;
+      img.src = e.target?.result as string;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 }
