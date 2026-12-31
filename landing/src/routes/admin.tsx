@@ -64,7 +64,14 @@ function AdminPage() {
     }
   }
 
-  async function loadData(authPin: string) {
+  function logout() {
+    localStorage.removeItem(PIN_STORAGE_KEY);
+    setStoredPin(null);
+    setWorkers([]);
+    setReceipts([]);
+  }
+
+  async function loadData(authPin: string, attempt = 1) {
     setLoading(true);
     setError(null);
     try {
@@ -72,15 +79,23 @@ function AdminPage() {
         fetch(`${API_URL}/api/workers`, headersWithPin(authPin)),
         fetch(`${API_URL}/api/admin/unsent-receipts`, headersWithPin(authPin)),
       ]);
-      if (!workersRes.ok || !receiptsRes.ok) throw new Error("Unauthorized or failed");
+      if (!workersRes.ok || !receiptsRes.ok) {
+        const detail = await tryErrorDetail(workersRes, receiptsRes);
+        throw new Error(detail);
+      }
       setWorkers(await workersRes.json());
       setReceipts(await receiptsRes.json());
     } catch (err) {
+      if (attempt < 3) {
+        setTimeout(() => loadData(authPin, attempt + 1), 3000);
+        return;
+      }
       setError(String(err));
-      localStorage.removeItem(PIN_STORAGE_KEY);
-      setStoredPin(null);
+      // Don't auto-clear the PIN on a fetch failure. A transient network
+      // hiccup (especially Render cold start) shouldn't lock the user into
+      // a PIN entry loop.
     } finally {
-      setLoading(false);
+      if (attempt >= 3) setLoading(false);
     }
   }
 
@@ -172,7 +187,7 @@ function AdminPage() {
       <Card className="mx-auto max-w-md">
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>Admin</CardTitle>
-          <Button variant="outline" size="sm" onClick={() => { localStorage.removeItem(PIN_STORAGE_KEY); setStoredPin(null); }}>
+          <Button variant="outline" size="sm" onClick={logout}>
             Lock
           </Button>
         </CardHeader>
@@ -249,4 +264,18 @@ function headersWithPin(pin: string | null): Record<string, string> {
 
 function headersWithPinObj(pin: string | null): Record<string, string> {
   return pin ? { "X-Admin-PIN": pin } : {};
+}
+
+async function tryErrorDetail(...responses: Response[]): Promise<string> {
+  for (const r of responses) {
+    if (!r.ok) {
+      try {
+        const data = await r.json();
+        return data.detail || `${r.status} ${r.statusText}`;
+      } catch {
+        return `${r.status} ${r.statusText}`;
+      }
+    }
+  }
+  return "Request failed";
 }
