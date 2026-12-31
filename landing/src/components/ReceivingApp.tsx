@@ -62,16 +62,32 @@ export default function ReceivingApp() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch(`${API_URL}/api/workers`)
-      .then((r) => r.json())
-      .then((data: Worker[]) => {
+    let attempt = 0;
+    const maxAttempts = 6;
+
+    async function loadWorkers() {
+      attempt += 1;
+      try {
+        const r = await fetch(`${API_URL}/api/workers`);
+        if (!r.ok) {
+          const data = await r.json().catch(() => ({}));
+          throw new Error(data.detail || `${r.status} ${r.statusText}`);
+        }
+        const data: Worker[] = await r.json();
         setWorkers(data);
         setWorkersLoading(false);
-      })
-      .catch((err) => {
-        setWorkersError(String(err));
-        setWorkersLoading(false);
-      });
+      } catch (err) {
+        if (attempt < maxAttempts) {
+          setWorkersError("Waking up backend...");
+          setTimeout(loadWorkers, 5000);
+        } else {
+          setWorkersError(String(err));
+          setWorkersLoading(false);
+        }
+      }
+    }
+
+    loadWorkers();
   }, []);
 
   function startReceiving(worker: Worker) {
@@ -210,7 +226,10 @@ function HomeStep({
   error: string | null;
   onSelect: (w: Worker) => void;
 }) {
-  if (loading) return <p className="text-center text-muted-foreground">Loading workers...</p>;
+  if (loading && !error)
+    return <p className="text-center text-muted-foreground">Loading workers...</p>;
+  if (error?.includes("Waking up backend"))
+    return <p className="text-center text-amber-600">{error}</p>;
   if (error) return <p className="text-center text-red-500">Error: {error}</p>;
   if (workers.length === 0)
     return <p className="text-center text-muted-foreground">No active workers.</p>;
