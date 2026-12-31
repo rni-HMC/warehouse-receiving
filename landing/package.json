@@ -3,6 +3,9 @@
   "private": true,
   "sideEffects": false,
   "type": "module",
+  "overrides": {
+    "@tanstack/router-core": "^1.173.1"
+  },
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
