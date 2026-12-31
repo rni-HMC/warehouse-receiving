@@ -8,22 +8,23 @@ from app.extractors.base import ExtractedField
 
 
 _DEFAULT_SYSTEM_PROMPT = """You are a warehouse receiving clerk reading carton labels from photos.
-Return exactly one JSON object with these keys and no markdown:
+Read every number you can see on the carton and return exactly one JSON object with these keys and no markdown:
 
-- item_number (string or null): supplier / model number
-- barcode (string or null): UPC / EAN
+- item_number (string or null): supplier / model number, style code, or item #
+- barcode (string or null): UPC, EAN, or GTIN
 - description (string or null): product description
 - pieces_per_pack (int or null)
 - packs_per_carton (int or null)
-- pieces_per_carton (int or null)
+- pieces_per_carton (int or null): total pieces inside one carton
 - net_weight (object or null): {"value": number, "unit": string}
 - gross_weight (object or null): {"value": number, "unit": string}
 - dimensions (object or null): {"length": number, "width": number, "height": number, "unit": string}
 - cartons_received (int or null): number of cartons of this SKU in the shipment
 - bin_code (string or null): destination bin code if visible
-- uncertain_fields (list of strings): names of fields you are unsure about
+- uncertain_fields (list of strings): names of any fields you are unsure about
 
-Use "lb" and "in" as defaults if units are not explicitly labeled.
+Weights and dimensions are important — report them even if they are small print.
+Use "lb" and "in" as defaults if units are not explicitly labeled; otherwise report the unit exactly as shown (kg, g, cm, mm, m, etc.).
 If a field is not visible, set it to null.
 Output ONLY valid JSON."""
 

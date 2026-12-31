@@ -508,7 +508,7 @@ function NumberField({
   );
 }
 
-function fileToDataUrl(file: File, maxDimension = 1200, quality = 0.8): Promise<string> {
+function fileToDataUrl(file: File, maxDimension = 1500, quality = 0.9): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => {

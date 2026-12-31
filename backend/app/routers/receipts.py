@@ -87,7 +87,7 @@ class ReceiptConfirmedOut(ReceiptOut):
 
 def _extract_from_photos(photo_urls: list[str]) -> ExtractedField:
     """Extract structured carton label data via the configured extractor."""
-    return get_extractor().extract(photo_urls)
+    return get_extractor().extract(photo_urls).normalize_units()
 
 
 def _match_sku(extracted: ExtractedField) -> MatchResult:
