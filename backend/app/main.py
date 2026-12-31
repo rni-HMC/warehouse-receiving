@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.mcp_server import create_mcp_app, create_mcp_server
-from app.routers import ping, webhook
+from app.routers import bins, ping, products, receipts, webhook, workers
 
 
 def create_app() -> FastAPI:
@@ -25,7 +25,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Warehouse Receiving",
-        description="Warehouse Receiving starter with MCP and webhooks -- nix + OpenAPI + FastAPI + Postgres + MCP + webhooks",
+        description="Phone-first warehouse receiving flow for Erply",
         lifespan=lifespan,
     )
 
@@ -39,6 +39,10 @@ def create_app() -> FastAPI:
 
     app.include_router(ping.router)
     app.include_router(webhook.router)
+    app.include_router(workers.router)
+    app.include_router(receipts.router)
+    app.include_router(bins.router)
+    app.include_router(products.router)
 
     # MCP Streamable HTTP endpoint at /mcp/.
     app.mount("/mcp", mcp_app)
