@@ -1,6 +1,7 @@
 # Render Blueprint: native Python web service for the Warehouse Receiving backend.
 # For the hello-world path we deploy the FastAPI backend to Render directly from
 # source (no Docker / GHCR required). The frontend is deployed separately on Vercel.
+
 services:
   - type: web
     name: warehouse-receiving-api
@@ -15,17 +16,19 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.11"
-      # The /health endpoint used for the hello-world demo does not require a
-      # real database. To persist data (e.g. /v1/ping) provision a Postgres
-      # instance (Neon free tier, Supabase, Render PostgreSQL, etc.) and set
-      # this to a postgresql+psycg connection string.
       - key: DATABASE_URL
-        sync: false
-      # Comma-separated list of frontend origins allowed to call the API.
-      # Example: https://warehouse-receiving.vercel.app,https://warehouse-receiving-git-main-myuser.vercel.app
-      # Add localhost values for local development.
+        fromDatabase:
+          name: warehouse-receiving-db
+          property: connectionString
       - key: CORS_ORIGINS
         sync: false
-      # Set to "production" to tighten logging / error behavior if needed.
       - key: ENVIRONMENT
         value: production
+
+databases:
+  - name: warehouse-receiving-db
+    databaseName: warehouse_receiving
+    user: warehouse_receiving
+    plan: free
+    region: oregon
+    ipAllowList: []  # required for Blueprint; empty allows all (fine for hello-world)
