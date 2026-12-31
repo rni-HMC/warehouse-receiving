@@ -165,7 +165,7 @@ export default function ReceivingApp() {
           height: confirmed.dimensions?.height,
           cartons_received: confirmed.cartons_received,
           total_quantity: totalQuantity,
-          unit_name: "ea",
+          unit_name: confirmed.unit_name || "ea",
           bin_id: receipt.bin?.bin_id,
           bin_code: confirmed.bin_code,
           sku_decision: receipt.match?.decision || "admin_review",
@@ -347,7 +347,7 @@ function ReviewStep({
   submitting,
 }: {
   receipt: Receipt;
-  onConfirm: (v: Extracted & { bin_code: string }) => void;
+  onConfirm: (v: Extracted & { bin_code: string; unit_name: string; total_quantity: number | null }) => void;
   submitting: boolean;
 }) {
   const extracted = receipt.extracted || ({} as Extracted);
@@ -406,11 +406,13 @@ function ReviewStep({
             <>
               <p className="font-medium">Use existing SKU</p>
               <p className="text-muted-foreground">
-                {receipt.match.code} — {receipt.match.name}
+                {receipt.match.code || receipt.match.name
+                  ? `${receipt.match.code || "no code"} — ${receipt.match.name || ""}`
+                  : `Erply product ID ${receipt.match.product_id}`}
               </p>
             </>
           ) : receipt.match?.decision === "new" ? (
-            <p className="font-medium">Create new SKU</p>
+            <p className="font-medium">Create new SKU from item number</p>
           ) : (
             <p className="font-medium">Ambiguous — please review</p>
           )}
@@ -428,8 +430,30 @@ function ReviewStep({
       <Field label="Bin code" value={form.bin_code} onChange={(v) => update("bin_code", v)} />
 
       <div className="grid grid-cols-2 gap-2">
+        <NumberField label="Pieces per pack" value={form.pieces_per_pack} onChange={(v) => update("pieces_per_pack", v)} />
+        <NumberField label="Packs per carton" value={form.packs_per_carton} onChange={(v) => update("packs_per_carton", v)} />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
         <NumberField label="Qty per carton" value={form.pieces_per_carton} onChange={(v) => update("pieces_per_carton", v)} />
         <NumberField label="Cartons received" value={form.cartons_received} onChange={(v) => update("cartons_received", v)} />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField
+          label="Total quantity"
+          value={form.pieces_per_carton && form.cartons_received ? Number(form.pieces_per_carton) * Number(form.cartons_received) : ""}
+          onChange={() => {}}
+        />
+        <div className="space-y-1">
+          <label className="text-sm font-medium">Unit</label>
+          <select
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            value={form.unit_name}
+            onChange={(e) => update("unit_name", e.target.value)}
+          >
+            <option value="ea">ea</option>
+            <option value="pk">pk</option>
+          </select>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
