@@ -133,3 +133,41 @@ class ErplyStep(Base):
     )
 
     receipt: Mapped["Receipt"] = relationship(back_populates="erply_steps")
+
+
+class ProductSnapshot(Base):
+    """Local cache of Erply products for fast matching."""
+
+    __tablename__ = "product_snapshot"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    erply_product_id: Mapped[int] = mapped_column(unique=True, nullable=False, index=True)
+    code: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    code2: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    name: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    group_id: Mapped[int | None] = mapped_column(nullable=True)
+    group_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    unit_id: Mapped[int | None] = mapped_column(nullable=True)
+    unit_name: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    net_weight: Mapped[float | None] = mapped_column(nullable=True)
+    gross_weight: Mapped[float | None] = mapped_column(nullable=True)
+    length: Mapped[float | None] = mapped_column(nullable=True)
+    width: Mapped[float | None] = mapped_column(nullable=True)
+    height: Mapped[float | None] = mapped_column(nullable=True)
+    raw_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BinSnapshot(Base):
+    """Local cache of Erply WMS bins for fast autocomplete."""
+
+    __tablename__ = "bin_snapshot"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    erply_bin_id: Mapped[int] = mapped_column(unique=True, nullable=False, index=True)
+    warehouse_id: Mapped[int] = mapped_column(nullable=False)
+    code: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    active: Mapped[bool] = mapped_column(default=True)
+    preferred: Mapped[bool] = mapped_column(default=False)
+    allowed_product: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.mcp_server import create_mcp_app, create_mcp_server
-from app.routers import bins, ping, products, receipts, webhook, workers
+from app.routers import admin, bins, ping, products, receipts, webhook, workers
 
 
 def create_app() -> FastAPI:
@@ -43,6 +43,7 @@ def create_app() -> FastAPI:
     app.include_router(receipts.router)
     app.include_router(bins.router)
     app.include_router(products.router)
+    app.include_router(admin.router)
 
     # MCP Streamable HTTP endpoint at /mcp/.
     app.mount("/mcp", mcp_app)

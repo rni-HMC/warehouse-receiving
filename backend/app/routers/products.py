@@ -1,9 +1,14 @@
-"""Live Erply product search proxy."""
-from fastapi import APIRouter, Depends, Query
+"""Product search proxy: prefers local snapshot, falls back to live Erply."""
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.erply_client import erply
+from app.models import ProductSnapshot
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -22,35 +27,44 @@ class ProductOut(BaseModel):
     height: float | None = None
 
 
-# In-memory mock products for v1. In production this calls Erply getProducts.
-_MOCK_PRODUCTS = [
-    {
-        "product_id": 2499,
-        "code": "P273763",
-        "code2": "123456789012",
-        "name": "Boba Drinking Bear Plushies - 12/pk 5bx/cs cs.60",
-        "group_name": "Plush Toys",
-        "unit_name": "ea",
-        "net_weight": 7.5,
-        "gross_weight": 8.6,
-        "length": 20.5,
-        "width": 16.0,
-        "height": 14.0,
-    },
-    {
-        "product_id": 3055,
-        "code": "F287906",
-        "code2": "737879104859",
-        "name": "Lavender Plaid Floral Wrapping Paper - 20/pk 60bx/cs cs.60",
-        "group_name": "Papers",
-        "unit_name": "ea",
-        "net_weight": 31.0,
-        "gross_weight": 33.0,
-        "length": 24.0,
-        "width": 18.0,
-        "height": 16.0,
-    },
-]
+def _snapshot_to_out(p: ProductSnapshot) -> ProductOut:
+    return ProductOut(
+        product_id=p.erply_product_id,
+        code=p.code or "",
+        code2=p.code2,
+        name=p.name or "",
+        group_name=p.group_name,
+        unit_name=p.unit_name,
+        net_weight=p.net_weight,
+        gross_weight=p.gross_weight,
+        length=p.length,
+        width=p.width,
+        height=p.height,
+    )
+
+
+def _erply_to_out(p: dict[str, Any]) -> ProductOut:
+    def to_float(value: Any) -> float | None:
+        if value is None or value == "":
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    return ProductOut(
+        product_id=p.get("productID", 0),
+        code=p.get("code", ""),
+        code2=p.get("code2") or None,
+        name=p.get("name", ""),
+        group_name=p.get("groupName") or None,
+        unit_name=None,
+        net_weight=to_float(p.get("netWeight")),
+        gross_weight=to_float(p.get("grossWeight")),
+        length=to_float(p.get("length")),
+        width=to_float(p.get("width")),
+        height=to_float(p.get("height")),
+    )
 
 
 @router.get("", response_model=list[ProductOut])
@@ -60,13 +74,30 @@ def search_products(
     name: str | None = Query(None),
     db: Session = Depends(get_db),
 ):
-    """Look up Erply products by item number, barcode, or name fragment."""
-    results = []
-    for p in _MOCK_PRODUCTS:
-        if code and code.lower() == p["code"].lower():
-            results.append(p)
-        elif barcode and p["code2"] and barcode.lower() == p["code2"].lower():
-            results.append(p)
-        elif name and name.lower() in p["name"].lower():
-            results.append(p)
-    return [ProductOut(**p) for p in results]
+    """Look up products. Prefers the local snapshot; falls back to live Erply."""
+    if not code and not barcode and not name:
+        raise HTTPException(status_code=400, detail="Provide code, barcode, or name")
+
+    # Try local snapshot first.
+    query = db.query(ProductSnapshot)
+    filters = []
+    if code:
+        filters.append(ProductSnapshot.code.ilike(code))
+    if barcode:
+        filters.append(ProductSnapshot.code2.ilike(barcode))
+    if name:
+        filters.append(ProductSnapshot.name.ilike(f"%{name}%"))
+    if filters:
+        query = query.filter(or_(*filters))
+    snapshot_results = query.limit(50).all()
+
+    if snapshot_results:
+        return [_snapshot_to_out(p) for p in snapshot_results]
+
+    # Fallback to live Erply.
+    try:
+        products = erply.get_products(code=code, code2=barcode, name=name)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Erply product lookup failed: {exc}")
+
+    return [_erply_to_out(p) for p in products]

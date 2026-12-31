@@ -1,0 +1,486 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+const API_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:8000";
+
+interface Worker {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+interface Extracted {
+  item_number?: string | null;
+  barcode?: string | null;
+  description?: string | null;
+  pieces_per_pack?: number | null;
+  packs_per_carton?: number | null;
+  pieces_per_carton?: number | null;
+  net_weight?: { value?: number; unit?: string } | null;
+  gross_weight?: { value?: number; unit?: string } | null;
+  dimensions?: { length?: number; width?: number; height?: number; unit?: string } | null;
+  cartons_received?: number | null;
+  bin_code?: string | null;
+  uncertain_fields?: string[];
+}
+
+interface Match {
+  decision?: string;
+  product_id?: number | null;
+  code?: string | null;
+  name?: string | null;
+  warnings?: string[];
+}
+
+interface Receipt {
+  id: string;
+  request_id: string;
+  status: string;
+  worker_id: string;
+  photos: { sort_order: number; google_drive_url: string }[];
+  extracted: Extracted | null;
+  match: Match | null;
+  bin: { bin_id: number | null; code: string | null } | null;
+}
+
+type Step = "home" | "capture" | "reading" | "review" | "receipt";
+
+export default function ReceivingApp() {
+  const [step, setStep] = useState<Step>("home");
+  const [workers, setWorkers] = useState<Worker[]>([]);
+  const [workersLoading, setWorkersLoading] = useState(true);
+  const [workersError, setWorkersError] = useState<string | null>(null);
+  const [selectedWorker, setSelectedWorker] = useState<Worker | null>(null);
+  const [photos, setPhotos] = useState<{ url: string }[]>([]);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch(`${API_URL}/api/workers`)
+      .then((r) => r.json())
+      .then((data: Worker[]) => {
+        setWorkers(data);
+        setWorkersLoading(false);
+      })
+      .catch((err) => {
+        setWorkersError(String(err));
+        setWorkersLoading(false);
+      });
+  }, []);
+
+  function startReceiving(worker: Worker) {
+    setSelectedWorker(worker);
+    setPhotos([]);
+    setReceipt(null);
+    setError(null);
+    setStep("capture");
+  }
+
+  function handleFiles(files: FileList | null) {
+    if (!files) return;
+    const newPhotos = Array.from(files).map((file) => ({
+      url: `https://drive.google.com/uc?id=${file.name.replace(/\s+/g, "_")}`,
+    }));
+    setPhotos((prev) => [...prev, ...newPhotos].slice(0, 4));
+  }
+
+  function updatePhotoUrl(index: number, url: string) {
+    setPhotos((prev) => prev.map((p, i) => (i === index ? { ...p, url } : p)));
+  }
+
+  function removePhoto(index: number) {
+    setPhotos((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  async function submitPhotos() {
+    if (!selectedWorker || photos.length === 0) return;
+    setStep("reading");
+    setError(null);
+
+    try {
+      const res = await fetch(`${API_URL}/api/receipts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          request_id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          worker_id: selectedWorker.id,
+          photo_urls: photos.map((p) => p.url),
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: Receipt = await res.json();
+      setReceipt(data);
+      setStep("review");
+    } catch (err) {
+      setError(String(err));
+      setStep("capture");
+    }
+  }
+
+  async function confirmReceipt(confirmed: Extracted & { bin_code: string }) {
+    if (!receipt) return;
+    setSubmitting(true);
+    setError(null);
+
+    const totalQuantity =
+      (confirmed.pieces_per_carton || 0) * (confirmed.cartons_received || 0);
+
+    try {
+      const res = await fetch(`${API_URL}/api/receipts/${receipt.id}/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          item_number: confirmed.item_number,
+          barcode: confirmed.barcode,
+          description: confirmed.description,
+          pieces_per_pack: confirmed.pieces_per_pack,
+          packs_per_carton: confirmed.packs_per_carton,
+          pieces_per_carton: confirmed.pieces_per_carton,
+          net_weight: confirmed.net_weight?.value,
+          gross_weight: confirmed.gross_weight?.value,
+          length: confirmed.dimensions?.length,
+          width: confirmed.dimensions?.width,
+          height: confirmed.dimensions?.height,
+          cartons_received: confirmed.cartons_received,
+          total_quantity: totalQuantity,
+          unit_name: "ea",
+          bin_id: receipt.bin?.bin_id,
+          bin_code: confirmed.bin_code,
+          sku_decision: receipt.match?.decision || "admin_review",
+          matched_product_id: receipt.match?.product_id,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: Receipt = await res.json();
+      setReceipt(data);
+      setStep("receipt");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {step === "home" && (
+        <HomeStep
+          workers={workers}
+          loading={workersLoading}
+          error={workersError}
+          onSelect={startReceiving}
+        />
+      )}
+      {step === "capture" && selectedWorker && (
+        <CaptureStep
+          worker={selectedWorker}
+          photos={photos}
+          fileInputRef={fileInputRef}
+          onFiles={handleFiles}
+          onUrlChange={updatePhotoUrl}
+          onRemove={removePhoto}
+          onSubmit={submitPhotos}
+          onBack={() => setStep("home")}
+          error={error}
+        />
+      )}
+      {step === "reading" && <ReadingStep worker={selectedWorker} />}
+      {step === "review" && receipt && (
+        <ReviewStep receipt={receipt} onConfirm={confirmReceipt} submitting={submitting} />
+      )}
+      {step === "receipt" && receipt && <ReceiptStep receipt={receipt} onDone={() => setStep("home")} />}
+    </div>
+  );
+}
+
+function HomeStep({
+  workers,
+  loading,
+  error,
+  onSelect,
+}: {
+  workers: Worker[];
+  loading: boolean;
+  error: string | null;
+  onSelect: (w: Worker) => void;
+}) {
+  if (loading) return <p className="text-center text-muted-foreground">Loading workers...</p>;
+  if (error) return <p className="text-center text-red-500">Error: {error}</p>;
+  if (workers.length === 0)
+    return <p className="text-center text-muted-foreground">No active workers.</p>;
+
+  return (
+    <div className="space-y-3">
+      <p className="text-center text-sm text-muted-foreground">Who&apos;s receiving?</p>
+      {workers.map((w) => (
+        <Button key={w.id} className="h-16 w-full text-lg" onClick={() => onSelect(w)}>
+          {w.name}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function CaptureStep({
+  worker,
+  photos,
+  fileInputRef,
+  onFiles,
+  onUrlChange,
+  onRemove,
+  onSubmit,
+  onBack,
+  error,
+}: {
+  worker: Worker;
+  photos: { url: string }[];
+  fileInputRef: React.RefObject<HTMLInputElement>;
+  onFiles: (files: FileList | null) => void;
+  onUrlChange: (i: number, url: string) => void;
+  onRemove: (i: number) => void;
+  onSubmit: () => void;
+  onBack: () => void;
+  error: string | null;
+}) {
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        Receiving as <strong>{worker.name}</strong>
+      </p>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        multiple
+        className="hidden"
+        onChange={(e) => onFiles(e.target.files)}
+      />
+      <Button
+        className="h-16 w-full text-lg"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={photos.length >= 4}
+      >
+        {photos.length === 0 ? "Take photo" : "Add another photo"}
+      </Button>
+      <p className="text-center text-xs text-muted-foreground">
+        1–4 photos per receipt. Paste the Google Drive share link for each.
+      </p>
+
+      {photos.map((p, i) => (
+        <div key={i} className="space-y-1">
+          <label htmlFor={`photo-url-${i}`} className="text-sm font-medium">
+            Photo {i + 1} URL
+          </label>
+          <div className="flex gap-2">
+            <Input
+              id={`photo-url-${i}`}
+              value={p.url}
+              onChange={(e) => onUrlChange(i, e.target.value)}
+              placeholder="https://drive.google.com/..."
+            />
+            <Button variant="destructive" size="sm" onClick={() => onRemove(i)}>
+              ×
+            </Button>
+          </div>
+        </div>
+      ))}
+
+      {error && <p className="text-sm text-red-500">{error}</p>}
+
+      <div className="flex gap-2 pt-2">
+        <Button variant="outline" className="flex-1" onClick={onBack}>
+          Back
+        </Button>
+        <Button className="flex-1" onClick={onSubmit} disabled={photos.length === 0}>
+          Read label
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ReadingStep({ worker }: { worker: Worker | null }) {
+  return (
+    <div className="space-y-4 py-8 text-center">
+      <div className="text-4xl">⏳</div>
+      <p className="text-lg font-medium">Reading label...</p>
+      <p className="text-sm text-muted-foreground">
+        {worker ? worker.name : "Worker"} — this may take a few seconds.
+      </p>
+    </div>
+  );
+}
+
+function ReviewStep({
+  receipt,
+  onConfirm,
+  submitting,
+}: {
+  receipt: Receipt;
+  onConfirm: (v: Extracted & { bin_code: string }) => void;
+  submitting: boolean;
+}) {
+  const extracted = receipt.extracted || ({} as Extracted);
+  const [form, setForm] = useState({
+    item_number: extracted.item_number || "",
+    barcode: extracted.barcode || "",
+    description: extracted.description || "",
+    pieces_per_pack: extracted.pieces_per_pack ?? "",
+    packs_per_carton: extracted.packs_per_carton ?? "",
+    pieces_per_carton: extracted.pieces_per_carton ?? "",
+    net_weight_value: extracted.net_weight?.value ?? "",
+    gross_weight_value: extracted.gross_weight?.value ?? "",
+    length: extracted.dimensions?.length ?? "",
+    width: extracted.dimensions?.width ?? "",
+    height: extracted.dimensions?.height ?? "",
+    cartons_received: extracted.cartons_received ?? "",
+    bin_code: receipt.bin?.code || extracted.bin_code || "",
+  });
+
+  function update(path: keyof typeof form, value: unknown) {
+    setForm((prev) => ({ ...prev, [path]: value }));
+  }
+
+  function submit() {
+    onConfirm({
+      item_number: form.item_number || null,
+      barcode: form.barcode || null,
+      description: form.description || null,
+      pieces_per_pack: form.pieces_per_pack ? Number(form.pieces_per_pack) : null,
+      packs_per_carton: form.packs_per_carton ? Number(form.packs_per_carton) : null,
+      pieces_per_carton: form.pieces_per_carton ? Number(form.pieces_per_carton) : null,
+      net_weight: form.net_weight_value ? { value: Number(form.net_weight_value), unit: "lb" } : null,
+      gross_weight: form.gross_weight_value ? { value: Number(form.gross_weight_value), unit: "lb" } : null,
+      dimensions:
+        form.length || form.width || form.height
+          ? {
+              length: form.length ? Number(form.length) : null,
+              width: form.width ? Number(form.width) : null,
+              height: form.height ? Number(form.height) : null,
+              unit: "in",
+            }
+          : null,
+      cartons_received: form.cartons_received ? Number(form.cartons_received) : null,
+      bin_code: form.bin_code,
+    });
+  }
+
+  return (
+    <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+      <p className="text-sm text-muted-foreground">Check the details before confirming.</p>
+
+      <div className="space-y-1">
+        <label className="text-sm font-medium">SKU match</label>
+        <div className="rounded-md border p-2 text-sm">
+          {receipt.match?.decision === "existing" ? (
+            <>
+              <p className="font-medium">Use existing SKU</p>
+              <p className="text-muted-foreground">
+                {receipt.match.code} — {receipt.match.name}
+              </p>
+            </>
+          ) : receipt.match?.decision === "new" ? (
+            <p className="font-medium">Create new SKU</p>
+          ) : (
+            <p className="font-medium">Ambiguous — please review</p>
+          )}
+          {(receipt.match?.warnings || []).map((w, i) => (
+            <p key={i} className="mt-1 text-xs text-amber-600">
+              ⚠ {w}
+            </p>
+          ))}
+        </div>
+      </div>
+
+      <Field label="Item number" value={form.item_number} onChange={(v) => update("item_number", v)} />
+      <Field label="Barcode" value={form.barcode} onChange={(v) => update("barcode", v)} />
+      <Field label="Description" value={form.description} onChange={(v) => update("description", v)} />
+      <Field label="Bin code" value={form.bin_code} onChange={(v) => update("bin_code", v)} />
+
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField label="Qty per carton" value={form.pieces_per_carton} onChange={(v) => update("pieces_per_carton", v)} />
+        <NumberField label="Cartons received" value={form.cartons_received} onChange={(v) => update("cartons_received", v)} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField label="Net weight (lb)" value={form.net_weight_value} onChange={(v) => update("net_weight_value", v)} />
+        <NumberField label="Gross weight (lb)" value={form.gross_weight_value} onChange={(v) => update("gross_weight_value", v)} />
+      </div>
+
+      <p className="text-sm font-medium">Dimensions (inches)</p>
+      <div className="grid grid-cols-3 gap-2">
+        <NumberField label="L" value={form.length} onChange={(v) => update("length", v)} />
+        <NumberField label="W" value={form.width} onChange={(v) => update("width", v)} />
+        <NumberField label="H" value={form.height} onChange={(v) => update("height", v)} />
+      </div>
+
+      <Button className="h-14 w-full text-lg" disabled={submitting} onClick={submit}>
+        {submitting ? "Saving..." : "Confirm receipt"}
+      </Button>
+    </div>
+  );
+}
+
+function ReceiptStep({ receipt, onDone }: { receipt: Receipt; onDone: () => void }) {
+  return (
+    <div className="space-y-4 text-center">
+      <div className="text-4xl">✅</div>
+      <p className="text-lg font-medium">Saved. Not sent to Erply yet.</p>
+      <div className="space-y-1 rounded-md border p-3 text-left text-sm">
+        <p>
+          <strong>Receipt:</strong> {receipt.request_id}
+        </p>
+        <p>
+          <strong>SKU:</strong> {receipt.match?.code || "new sku"}
+        </p>
+        <p>
+          <strong>Bin:</strong> {receipt.bin?.code || "—"}
+        </p>
+      </div>
+      <Button className="h-14 w-full text-lg" onClick={onDone}>
+        Receive another
+      </Button>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-sm font-medium">{label}</label>
+      <Input value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}
+
+function NumberField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string | number;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-sm font-medium">{label}</label>
+      <Input type="number" value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}

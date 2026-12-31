@@ -12,6 +12,17 @@ class Settings(BaseSettings):
     #   https://my-app.vercel.app,https://my-app-git-main-xyz.vercel.app
     cors_origins: str = "http://localhost:8080,http://localhost:3000,http://localhost:5173"
 
+    # Erply classic API credentials. sessionKey is obtained via verifyUser and cached.
+    erply_client_code: str = "552309"
+    erply_username: str | None = None
+    erply_password: str | None = None
+    erply_base_url: str = "https://552309.erply.com/api/"
+    erply_wms_base_url: str = "https://api-wms-us.erply.com/"
+    erply_inv_tx_url: str = "https://api-inv-tx-us.erply.com/query"
+
+    # Shared PIN for the admin UI. If unset, no PIN is required (not recommended).
+    admin_pin: str | None = None
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

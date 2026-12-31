@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.erply_client import erply
 from app.models import ErplyStep, Receipt, ReceiptPhoto, Worker
 
 router = APIRouter(prefix="/api/receipts", tags=["receipts"])
@@ -120,29 +121,50 @@ def _extract_from_photos(photo_urls: list[str]) -> ExtractedField:
 
 
 def _match_sku(extracted: ExtractedField) -> MatchResult:
-    """Placeholder SKU matching against Erply.
+    """Match extracted label data against Erply products."""
+    item_number = (extracted.item_number or "").strip()
+    barcode = (extracted.barcode or "").strip()
 
-    In production this will call the live Erply product API.
-    """
-    if extracted.item_number == "P273763":
+    candidates: list[dict] = []
+    if item_number:
+        candidates = erply.get_products(code=item_number)
+    if not candidates and barcode:
+        candidates = erply.get_products(code2=barcode)
+
+    if not candidates:
+        return MatchResult(decision="new", warnings=[])
+
+    if len(candidates) == 1:
+        product = candidates[0]
         return MatchResult(
             decision="existing",
-            product_id=2499,
-            code="P273763",
-            name="Boba Drinking Bear Plushies - 12/pk 5bx/cs cs.60",
+            product_id=product.get("productID"),
+            code=product.get("code"),
+            name=product.get("name"),
             warnings=[],
         )
-    return MatchResult(decision="new", warnings=[])
+
+    # Multiple candidates: ask the worker to pick.
+    return MatchResult(
+        decision="ambiguous",
+        warnings=[f"{len(candidates)} matching products found"],
+    )
 
 
 def _resolve_bin(extracted: ExtractedField) -> BinResult:
-    """Placeholder bin resolution.
+    """Resolve bin from extracted bin code via Erply WMS API."""
+    bin_code = (extracted.bin_code or "").strip()
+    if not bin_code:
+        return BinResult()
 
-    In production this will call the live Erply WMS bin API.
-    """
-    if extracted.bin_code == "01-01-1":
-        return BinResult(bin_id=2, code="01-01-1")
-    return BinResult()
+    bins = erply.get_bins(code_prefix=bin_code)
+    # Prefer exact match, otherwise first prefix match.
+    exact = [b for b in bins if b.get("code", "").lower() == bin_code.lower()]
+    chosen = exact[0] if exact else (bins[0] if bins else None)
+    if chosen is None:
+        return BinResult()
+
+    return BinResult(bin_id=chosen.get("id"), code=chosen.get("code"))
 
 
 @router.post("", response_model=ReceiptOut, status_code=status.HTTP_201_CREATED)
