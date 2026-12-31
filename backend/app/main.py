@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.mcp_server import create_mcp_app, create_mcp_server
@@ -28,6 +29,14 @@ def create_app() -> FastAPI:
         description="Phone-first warehouse receiving flow for Erply",
         lifespan=lifespan,
     )
+
+    @app.exception_handler(Exception)
+    async def debug_exception_handler(request: Request, exc: Exception):
+        import traceback
+        return JSONResponse(
+            status_code=500,
+            content={"detail": str(exc), "traceback": traceback.format_exc().splitlines()},
+        )
 
     app.add_middleware(
         CORSMiddleware,
