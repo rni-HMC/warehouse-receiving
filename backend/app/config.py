@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     # Shared PIN for the admin UI. If unset, no PIN is required (not recommended).
     admin_pin: str | None = None
 
+    # Label extractor selection (developer-side, not admin UI).
+    # Supported values: "mock" (default/cheap/tests), "claude_vision" (OpenRouter).
+    label_extractor: str = "mock"
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "~anthropic/claude-sonnet-latest"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

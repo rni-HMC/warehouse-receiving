@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.erply_client import erply
+from app.extractors import ExtractedField, get_extractor
 from app.models import ErplyStep, Receipt, ReceiptPhoto, Worker
 
 router = APIRouter(prefix="/api/receipts", tags=["receipts"])
@@ -20,21 +21,6 @@ class ReceiptCreate(BaseModel):
     request_id: str
     worker_id: UUID
     photo_urls: list[str] = Field(min_length=1, max_length=4)
-
-
-class ExtractedField(BaseModel):
-    item_number: str | None = None
-    barcode: str | None = None
-    description: str | None = None
-    pieces_per_pack: int | None = None
-    packs_per_carton: int | None = None
-    pieces_per_carton: int | None = None
-    net_weight: dict | None = None
-    gross_weight: dict | None = None
-    dimensions: dict | None = None
-    cartons_received: int | None = None
-    bin_code: str | None = None
-    uncertain_fields: list[str] = []
 
 
 class MatchResult(BaseModel):
@@ -100,24 +86,8 @@ class ReceiptConfirmedOut(ReceiptOut):
 
 
 def _extract_from_photos(photo_urls: list[str]) -> ExtractedField:
-    """Placeholder for Claude vision + structured output.
-
-    Returns a realistic mock extraction for v1 development.
-    """
-    return ExtractedField(
-        item_number="P273763",
-        barcode=None,
-        description="Boba Drinking Bear Plushies",
-        pieces_per_pack=12,
-        packs_per_carton=5,
-        pieces_per_carton=60,
-        net_weight={"value": 7.5, "unit": "lb"},
-        gross_weight={"value": 8.6, "unit": "lb"},
-        dimensions={"length": 20.5, "width": 16.0, "height": 14.0, "unit": "in"},
-        cartons_received=5,
-        bin_code="01-01-1",
-        uncertain_fields=["gross_weight"],
-    )
+    """Extract structured carton label data via the configured extractor."""
+    return get_extractor().extract(photo_urls)
 
 
 def _match_sku(extracted: ExtractedField) -> MatchResult:
