@@ -8,3 +8,9 @@ dated spec directory with a one-line description.
 |---|---|
 
 _(empty — nothing built here yet)_
+
+## Operational docs
+
+| File | Description |
+|---|---|
+| [DEPLOY.md](./DEPLOY.md) | Hello-world deployment guide: Vercel frontend + Render backend |

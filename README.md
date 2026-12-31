@@ -73,6 +73,11 @@ curl -s -X POST http://localhost:8000/v1/webhooks/stripe \
   -d '{"type":"invoice.paid","id":"evt_123"}'
 ```
 
+## Deploy
+
+See [docs/DEPLOY.md](docs/DEPLOY.md) for a step-by-step hello-world deployment:
+Vercel for the TanStack Start landing page and Render for the FastAPI backend.
+
 ## Renaming this into a real project
 
 Search-and-replace `scaffold` as needed across `flake.nix`,

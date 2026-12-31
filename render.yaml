@@ -1,14 +1,31 @@
+# Render Blueprint: native Python web service for the Warehouse Receiving backend.
+# For the hello-world path we deploy the FastAPI backend to Render directly from
+# source (no Docker / GHCR required). The frontend is deployed separately on Vercel.
 services:
   - type: web
-    name: warehouse-receiving
-    runtime: image
-    image:
-      # TODO: replace <org> once this warehouse-receiving has a real GitHub org/repo. Image is
-      # built and pushed by .github/workflows/backend.yml on every push to main, tagged
-      # with the commit's short SHA. This file's own tag is a fallback/reference value —
-      # the Render deploy hook's imgURL override (triggered by CI) determines the live
-      # tag on each deploy.
-      url: ghcr.io/<org>/warehouse-receiving-backend:latest
+    name: warehouse-receiving-api
+    runtime: python
+    region: oregon
+    plan: free
+    branch: main
+    rootDir: backend
+    buildCommand: pip install -e .
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.11"
+      # The /health endpoint used for the hello-world demo does not require a
+      # real database. To persist data (e.g. /v1/ping) provision a Postgres
+      # instance (Neon free tier, Supabase, Render PostgreSQL, etc.) and set
+      # this to a postgresql+psycg connection string.
       - key: DATABASE_URL
         sync: false
+      # Comma-separated list of frontend origins allowed to call the API.
+      # Example: https://warehouse-receiving.vercel.app,https://warehouse-receiving-git-main-myuser.vercel.app
+      # Add localhost values for local development.
+      - key: CORS_ORIGINS
+        sync: false
+      # Set to "production" to tighten logging / error behavior if needed.
+      - key: ENVIRONMENT
+        value: production
