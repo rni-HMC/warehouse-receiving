@@ -364,6 +364,7 @@ function ReviewStep({
     width: extracted.dimensions?.width ?? "",
     height: extracted.dimensions?.height ?? "",
     cartons_received: extracted.cartons_received ?? "",
+    unit_name: "ea",
     bin_code: receipt.bin?.code || extracted.bin_code || "",
   });
 
@@ -396,23 +397,26 @@ function ReviewStep({
   }
 
   return (
-    <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
-      <p className="text-sm text-muted-foreground">Check the details before confirming.</p>
+    <div className="max-h-[75vh] space-y-2 overflow-y-auto pr-1">
+      <p className="text-xs text-muted-foreground">
+        Review everything before confirming. Red = missing, orange = uncertain.
+      </p>
 
-      <div className="space-y-1">
-        <label className="text-sm font-medium">SKU match</label>
-        <div className="rounded-md border p-2 text-sm">
+      <div className="space-y-0.5">
+        <label className="text-xs font-medium text-muted-foreground">SKU match</label>
+        <div className="rounded-md border p-2 text-xs">
           {receipt.match?.decision === "existing" ? (
             <>
               <p className="font-medium">Use existing SKU</p>
               <p className="text-muted-foreground">
-                {receipt.match.code || receipt.match.name
-                  ? `${receipt.match.code || "no code"} — ${receipt.match.name || ""}`
-                  : `Erply product ID ${receipt.match.product_id}`}
+                Code: {receipt.match.code || "none"} · Name: {receipt.match.name || "none"} · ID: {receipt.match.product_id}
               </p>
             </>
           ) : receipt.match?.decision === "new" ? (
-            <p className="font-medium">Create new SKU from item number</p>
+            <>
+              <p className="font-medium">Create new SKU</p>
+              <p className="text-muted-foreground">Item: {receipt.extracted?.item_number || "—"}</p>
+            </>
           ) : (
             <p className="font-medium">Ambiguous — please review</p>
           )}
@@ -424,27 +428,63 @@ function ReviewStep({
         </div>
       </div>
 
-      <Field label="Item number" value={form.item_number} onChange={(v) => update("item_number", v)} />
-      <Field label="Barcode" value={form.barcode} onChange={(v) => update("barcode", v)} />
+      <Field
+        label="Item number"
+        value={form.item_number}
+        onChange={(v) => update("item_number", v)}
+        status={fieldStatus("item_number", form.item_number, extracted)}
+      />
+      <Field
+        label="Barcode"
+        value={form.barcode}
+        onChange={(v) => update("barcode", v)}
+        status={fieldStatus("barcode", form.barcode, extracted)}
+      />
       <Field label="Description" value={form.description} onChange={(v) => update("description", v)} />
-      <Field label="Bin code" value={form.bin_code} onChange={(v) => update("bin_code", v)} />
+      <Field
+        label="Bin code"
+        value={form.bin_code}
+        onChange={(v) => update("bin_code", v)}
+        status={fieldStatus("bin_code", form.bin_code, extracted)}
+      />
 
       <div className="grid grid-cols-2 gap-2">
-        <NumberField label="Pieces per pack" value={form.pieces_per_pack} onChange={(v) => update("pieces_per_pack", v)} />
-        <NumberField label="Packs per carton" value={form.packs_per_carton} onChange={(v) => update("packs_per_carton", v)} />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <NumberField label="Qty per carton" value={form.pieces_per_carton} onChange={(v) => update("pieces_per_carton", v)} />
-        <NumberField label="Cartons received" value={form.cartons_received} onChange={(v) => update("cartons_received", v)} />
+        <NumberField
+          label="Pieces / pack"
+          value={form.pieces_per_pack}
+          onChange={(v) => update("pieces_per_pack", v)}
+          status={fieldStatus("pieces_per_pack", form.pieces_per_pack, extracted)}
+        />
+        <NumberField
+          label="Packs / carton"
+          value={form.packs_per_carton}
+          onChange={(v) => update("packs_per_carton", v)}
+          status={fieldStatus("packs_per_carton", form.packs_per_carton, extracted)}
+        />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <NumberField
-          label="Total quantity"
+          label="Qty / carton"
+          value={form.pieces_per_carton}
+          onChange={(v) => update("pieces_per_carton", v)}
+          status={fieldStatus("pieces_per_carton", form.pieces_per_carton, extracted)}
+        />
+        <NumberField
+          label="Cartons received"
+          value={form.cartons_received}
+          onChange={(v) => update("cartons_received", v)}
+          status={fieldStatus("cartons_received", form.cartons_received, extracted)}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberField
+          label="Total qty"
           value={form.pieces_per_carton && form.cartons_received ? Number(form.pieces_per_carton) * Number(form.cartons_received) : ""}
           onChange={() => {}}
+          readOnly
         />
-        <div className="space-y-1">
-          <label className="text-sm font-medium">Unit</label>
+        <div className="space-y-0.5">
+          <label className="text-xs font-medium text-muted-foreground">Unit</label>
           <select
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
             value={form.unit_name}
@@ -457,15 +497,30 @@ function ReviewStep({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <NumberField label="Net weight (lb)" value={form.net_weight_value} onChange={(v) => update("net_weight_value", v)} />
-        <NumberField label="Gross weight (lb)" value={form.gross_weight_value} onChange={(v) => update("gross_weight_value", v)} />
+        <NumberField
+          label="Net weight (lb)"
+          value={form.net_weight_value}
+          onChange={(v) => update("net_weight_value", v)}
+          status={fieldStatus("net_weight", form.net_weight_value, extracted, {
+            compare: () =>
+              !form.net_weight_value ||
+              !form.gross_weight_value ||
+              Number(form.net_weight_value) <= Number(form.gross_weight_value),
+          })}
+        />
+        <NumberField
+          label="Gross weight (lb)"
+          value={form.gross_weight_value}
+          onChange={(v) => update("gross_weight_value", v)}
+          status={fieldStatus("gross_weight", form.gross_weight_value, extracted)}
+        />
       </div>
 
-      <p className="text-sm font-medium">Dimensions (inches)</p>
+      <p className="text-xs font-medium text-muted-foreground">Dimensions (inches)</p>
       <div className="grid grid-cols-3 gap-2">
-        <NumberField label="L" value={form.length} onChange={(v) => update("length", v)} />
-        <NumberField label="W" value={form.width} onChange={(v) => update("width", v)} />
-        <NumberField label="H" value={form.height} onChange={(v) => update("height", v)} />
+        <NumberField label="L" value={form.length} onChange={(v) => update("length", v)} status={fieldStatus("dimensions", form.length, extracted)} />
+        <NumberField label="W" value={form.width} onChange={(v) => update("width", v)} status={fieldStatus("dimensions", form.width, extracted)} />
+        <NumberField label="H" value={form.height} onChange={(v) => update("height", v)} status={fieldStatus("dimensions", form.height, extracted)} />
       </div>
 
       <Button className="h-14 w-full text-lg" disabled={submitting} onClick={submit}>
@@ -498,19 +553,27 @@ function ReceiptStep({ receipt, onDone }: { receipt: Receipt; onDone: () => void
   );
 }
 
+function statusClass(status: FieldStatus) {
+  if (status === "red") return "border-red-400 focus-visible:ring-red-300 bg-red-50";
+  if (status === "orange") return "border-amber-400 focus-visible:ring-amber-300 bg-amber-50";
+  return "";
+}
+
 function Field({
   label,
   value,
   onChange,
+  status,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  status?: FieldStatus;
 }) {
   return (
-    <div className="space-y-1">
-      <label className="text-sm font-medium">{label}</label>
-      <Input value={value} onChange={(e) => onChange(e.target.value)} />
+    <div className="space-y-0.5">
+      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+      <Input value={value} onChange={(e) => onChange(e.target.value)} className={statusClass(status)} />
     </div>
   );
 }
@@ -519,17 +582,41 @@ function NumberField({
   label,
   value,
   onChange,
+  status,
+  readOnly,
 }: {
   label: string;
   value: string | number;
   onChange: (v: string) => void;
+  status?: FieldStatus;
+  readOnly?: boolean;
 }) {
   return (
-    <div className="space-y-1">
-      <label className="text-sm font-medium">{label}</label>
-      <Input type="number" value={value} onChange={(e) => onChange(e.target.value)} />
+    <div className="space-y-0.5">
+      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+      <Input
+        type="number"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={statusClass(status)}
+        readOnly={readOnly}
+      />
     </div>
   );
+}
+
+type FieldStatus = "red" | "orange" | "green";
+
+function fieldStatus(
+  fieldName: string,
+  value: string | number | null | undefined,
+  extracted: Extracted,
+  opts?: { compare?: () => boolean }
+): FieldStatus {
+  if (value === "" || value === null || value === undefined) return "red";
+  if (extracted.uncertain_fields?.includes(fieldName)) return "orange";
+  if (opts?.compare && !opts.compare()) return "orange";
+  return "green";
 }
 
 function fileToDataUrl(file: File, maxDimension = 1500, quality = 0.9): Promise<string> {
